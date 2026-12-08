@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>古籍时家转盘奇门·寻物测算</title>
+    <!-- 引入专业历法库计算干支节气 -->
+    <script src="https://cdn.jsdelivr.net/npm/lunar-javascript/lunar.js"></script>
+    <style>
+        :root {
+            --bg: #111418;
+            --panel: #1b2028;
+            --border: #2d3542;
+            --text: #e2e8f0;
+            --gold: #f6c177;
+            --blue: #9ccfd8;
+            --red: #eb6f92;
+            --green: #31748f;
+            --purple: #c4a7e7;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0; padding: 20px;
+            display: flex; justify-content: center;
+        }
+        .container { width: 100%; max-width: 650px; }
+        h2 { text-align: center; color: var(--gold); margin-bottom: 5px; letter-spacing: 2px; }
+        .subtitle { text-align: center; font-size: 13px; color: var(--blue); margin-bottom: 20px; }
+        .card {
+            background-color: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px; padding: 20px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+        }
+        .input-group { display: flex; gap: 10px; margin-bottom: 15px; }
+        input[type="datetime-local"] {
+            flex: 1; padding: 10px; border-radius: 6px;
+            border: 1px solid var(--border);
+            background: #262e3d; color: #fff; font-size: 14px;
+        }
+        button {
+            padding: 10px 22px; border: none; border-radius: 6px;
+            background-color: var(--gold); color: #111418;
+            font-weight: bold; cursor: pointer;
+        }
+        .pan-header {
+            display: flex; justify-content: space-between;
+            font-size: 14px; padding-bottom: 10px; margin-bottom: 15px;
+            border-bottom: 1px dashed var(--border);
+        }
+        .qimen-grid {
+            display: grid; grid-template-columns: repeat(3, 1fr);
+            gap: 8px; margin-bottom: 20px;
+        }
+        .palace {
+            background: #232a36; border: 1px solid var(--border);
+            border-radius: 8px; padding: 8px; min-height: 90px;
+            display: flex; flex-direction: column; justify-content: space-between;
+            position: relative;
+        }
+        .palace.highlight { border: 1px solid var(--gold); background: #2a3444; }
+        .palace-title { font-size: 12px; color: #94a3b8; display: flex; justify-content: space-between; }
+        .palace-body {
+            font-size: 13px; display: flex; justify-content: space-around;
+            font-weight: bold; margin: 6px 0;
+        }
+        .palace-footer { font-size: 12px; display: flex; justify-content: space-between; color: #cbd5e1; }
+        .kong-badge { position: absolute; top: 2px; right: 2px; background: #64748b; color: #fff; font-size: 9px; padding: 1px 3px; border-radius: 3px; }
+        .tag-shen { color: var(--purple); }
+        .tag-xing { color: var(--blue); }
+        .tag-men { color: #a6da95; }
+        .tag-item { background: var(--red); color: white; padding: 1px 4px; border-radius: 4px; font-size: 10px; }
+        .tag-user { background: var(--blue); color: white; padding: 1px 4px; border-radius: 4px; font-size: 10px; }
+        .result-box { display: flex; flex-direction: column; gap: 10px; }
+        .result-item {
+            display: flex; border-left: 4px solid var(--gold);
+            background: rgba(246, 193, 119, 0.08);
+            padding: 10px 14px; border-radius: 0 8px 8px 0;
+        }
+        .result-label { width: 100px; font-weight: bold; color: var(--gold); }
+        .result-value { flex: 1; line-height: 1.5; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>时家转盘奇门·寻物排盘</h2>
+    <div class="subtitle">古籍古法拆补定局 · 环转时家转盘法</div>
+
+    <div class="card">
+        <div class="input-group">
+            <input type="datetime-local" id="timeInput">
+            <button onclick="calculateQimen()">起局推演</button>
+        </div>
+
+        <div id="resultArea" style="display: none;">
+            <div class="pan-header" id="panHeader"></div>
+            <div class="qimen-grid" id="gridContainer"></div>
+
+            <h3 style="color: var(--gold); margin-top: 20px; margin-bottom: 12px;">【寻物定局断语】</h3>
+            <div class="result-box" id="analysisResult"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 1. 转盘九宫环形轨道 (顺时针: 坎1 -> 艮8 -> 震3 -> 巽4 -> 离9 -> 坤2 -> 兑7 -> 乾6)
+    const RING = [1, 8, 3, 4, 9, 2, 7, 6];
+    
+    // 页面展示排布 (上南下北: 4,9,2 / 3,5,7 / 8,1,6)
+    const DISPLAY_GRID = [4, 9, 2, 3, 5, 7, 8, 1, 6];
+
+    const PALACES = {
+        1: { name: '坎一宫', dir: '正北', wx: '水', star: '天蓬', gate: '休门' },
+        8: { name: '艮八宫', dir: '东北', wx: '土', star: '天任', gate: '生门' },
+        3: { name: '震三宫', dir: '正东', wx: '木', star: '天冲', gate: '伤门' },
+        4: { name: '巽四宫', dir: '东南', wx: '木', star: '天辅', gate: '杜门' },
+        9: { name: '离九宫', dir: '正南', wx: '火', star: '天英', gate: '景门' },
+        2: { name: '坤二宫', dir: '西南', wx: '土', star: '天芮', gate: '死门' }, // 天禽寄此
+        7: { name: '兑七宫', dir: '正西', wx: '金', star: '天柱', gate: '惊门' },
+        6: { name: '乾六宫', dir: '西北', wx: '金', star: '天心', gate: '开门' },
+        5: { name: '中五宫', dir: '中央', wx: '土', star: '天禽', gate: '死门' }
+    };
+
+    // 二十四节气拆补三元局数表 [上元, 中元, 下元]
+    const JU_TABLE = {
+        '冬至': [1,7,4], '小寒': [2,8,5], '大寒': [3,9,6], '立春': [8,5,2],
+        '雨水': [9,6,3], '惊蛰': [1,7,4], '春分': [3,9,6], '清明': [4,1,7],
+        '谷雨': [5,2,8], '立夏': [4,1,7], '小满': [5,2,8], '芒种': [6,3,9],
+        '夏至': [9,3,6], '小暑': [8,2,5], '大暑': [7,1,4], '立秋': [2,5,8],
+        '处暑': [1,4,7], '白露': [9,3,6], '秋分': [7,1,4], '寒露': [6,9,3],
+        '霜降': [5,8,2], '立冬': [6,9,3], '小雪': [5,8,2], '大雪': [4,7,1]
+    };
+
+    const YANG_TERMS = ['冬至','小寒','大寒','立春','雨水','惊蛰','春分','清明','谷雨','立夏','小满','芒种'];
+    const QI_YI = ['戊','己','庚','辛','壬','癸','丁','丙','乙'];
+
+    // 转盘默认环形次序
+    const RING_STARS = ['天蓬','天任','天冲','天辅','天英','天芮','天柱','天心']; // 顺时针
+    const RING_GATES = ['休门','生门','伤门','杜门','景门','死门','惊门','开门']; // 顺时针
+    const RING_GODS  = ['值符','螣蛇','太阴','六合','白虎','玄武','九地','九天'];
+
+    window.onload = function() {
+        const now = new Date();
+        now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+        document.getElementById('timeInput').value = now.toISOString().slice(0,16);
+        calculateQimen();
+    };
+
+    // 查符头定上中下元（视频 02:08 规则）
+    function getFutouYuan(dayGz) {
+        const GAN = ["甲","乙","丙","丁","戊","己","庚","辛","壬","癸"];
+        const ZHI = ["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"];
+        let gIdx = GAN.indexOf(dayGz.charAt(0));
+        let zIdx = ZHI.indexOf(dayGz.charAt(1));
+        let diff = (gIdx >= 5) ? (gIdx - 5) : gIdx;
+        let futouZhi = ZHI[(zIdx - diff + 12) % 12];
+
+        if (['子','午','卯','酉'].includes(futouZhi)) return 0; // 上元
+        if (['寅','申','巳','亥'].includes(futouZhi)) return 1; // 中元
+        return 2; // 下元
+    }
+
+    function calculateQimen() {
+        const val = document.getElementById('timeInput').value;
+        if (!val) return;
+        const date = new Date(val);
+
+        const solar = Solar.fromDate(date);
+        const lunar = solar.getLunar();
+        const gzYear = lunar.getYearInGanZhi();
+        const gzMonth = lunar.getMonthInGanZhi();
+        const gzDay = lunar.getDayInGanZhi();
+        const gzHour = lunar.getTimeInGanZhi();
+        const jieqi = lunar.getPrevJieQi().getName();
+
+        // 1. 定局数 (拆补法)
+        const isYang = YANG_TERMS.includes(jieqi);
+        const yuan = getFutouYuan(gzDay);
+        const juNum = JU_TABLE[jieqi] ? JU_TABLE[jieqi][yuan] : 1;
+
+        // 2. 布地盘三奇六仪 (洛书九宫飞布)
+        let dipan = {};
+        for (let i = 0; i < 9; i++) {
+            let p = isYang ? ((juNum - 1 + i) % 9 + 1) : ((juNum - 1 - i + 18) % 9 + 1);
+            dipan[p] = QI_YI[i];
+        }
+
+        // 3. 找旬首、值符星、值使门 (视频 04:39)
+        const xunList = [
+            { head: '甲子', gan: '戊' }, { head: '甲戌', gan: '己' },
+            { head: '甲申', gan: '庚' }, { head: '甲午', gan: '辛' },
+            { head: '甲辰', gan: '壬' }, { head: '甲寅', gan: '癸' }
+        ];
+        const GAN = ["甲","乙","丙","丁","戊","己","庚","辛","壬","癸"];
+        const ZHI = ["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"];
+        let hGIdx = GAN.indexOf(gzHour.charAt(0));
+        let hZIdx = ZHI.indexOf(gzHour.charAt(1));
+        let xunDiff = (hZIdx - hGIdx + 12) % 12;
+        let xunObj = xunList.find(x => ZHI.indexOf(x.head.charAt(1)) === xunDiff) || xunList[0];
+        
+        let xunGan = xunObj.gan;
+        let xunPalace = 1;
+        for (let p in dipan) {
+            if (dipan[p] === xunGan) { xunPalace = parseInt(p); break; }
+        }
+
+        let zhifuStar = PALACES[xunPalace].star;
+        let zhishiGate = PALACES[xunPalace].gate;
+
+        // 4. 布天盘九星与天盘奇仪 (时家转盘法：视频 07:39)
+        let hourGan = gzHour.charAt(0);
+        let targetGan = (hourGan === '甲') ? xunGan : hourGan;
+        let targetPalace = 1;
+        for (let p in dipan) {
+            if (dipan[p] === targetGan) { targetPalace = parseInt(p); break; }
+        }
+        if (targetPalace === 5) targetPalace = 2; // 时干在中五则寄坤二
+
+        let starOrigRingIdx = RING.indexOf(xunPalace === 5 ? 2 : xunPalace);
+        let starDestRingIdx = RING.indexOf(targetPalace);
+        let starStep = (starDestRingIdx - starOrigRingIdx + 8) % 8;
+
+        let starMap = {};
+        let tianpan = {};
+
+        for (let i = 0; i < 8; i++) {
+            let currP = RING[(i + starStep) % 8];
+            let origP = RING[i];
+            let sName = PALACES[origP].star;
+            if (origP === 2) sName = '禽芮'; // 天禽随天芮
+            starMap[currP] = sName;
+            tianpan[currP] = dipan[origP];
+            if (origP === 2) tianpan[currP] += dipan[5]; // 携带中五地盘干
+        }
+        // 中五宫天盘地盘均置中五地盘干
+        starMap[5] = ''; tianpan[5] = dipan[5];
+
+        // 5. 布人盘八门 (视频 09:11：值使顺逆走九宫，再转盘顺转)
+        let xunZhiIdx = ZHI.indexOf(xunObj.head.charAt(1));
+        let hoursPassed = (hZIdx - xunZhiIdx + 12) % 12; // 经过步数
+        
+        // 值使落宫走洛书九宫轨迹
+        let zhishiDestP = isYang ? ((xunPalace - 1 + hoursPassed) % 9 + 1) : ((xunPalace - 1 - hoursPassed + 18) % 9 + 1);
+        if (zhishiDestP === 5) zhishiDestP = 2; // 逢中五寄坤二
+
+        let gateOrigRingIdx = RING.indexOf(xunPalace === 5 ? 2 : xunPalace);
+        let gateDestRingIdx = RING.indexOf(zhishiDestP);
+        let gateStep = (gateDestRingIdx - gateOrigRingIdx + 8) % 8;
+
+        let gateMap = {};
+        for (let i = 0; i < 8; i++) {
+            let currP = RING[(i + gateStep) % 8];
+            let origP = RING[i];
+            gateMap[currP] = PALACES[origP].gate;
+        }
+        gateMap[5] = '';
+
+        // 6. 布神盘八神 (视频 11:18：小值符加大值符，阳顺阴逆转盘)
+        let godMap = {};
+        for (let i = 0; i < 8; i++) {
+            let currP = isYang ? RING[(starDestRingIdx + i) % 8] : RING[(starDestRingIdx - i + 8) % 8];
+            godMap[currP] = RING_GODS[i];
+        }
+        godMap[5] = '';
+
+        // 7. 定旬空 (视频 12:13)
+        const KONG_MAP = {
+            '甲子': [1, 8], // 戌亥乾、子丑坎艮
+            '甲戌': [7, 2], // 申酉坤兑
+            '甲申': [9, 2], // 午未离坤
+            '甲午': [4, 9], // 辰巳巽、午未离
+            '甲辰': [3, 4], // 寅卯艮震、辰巳巽
+            '甲寅': [1, 8]  // 子丑坎艮
+        };
+        let kongPalaces = KONG_MAP[xunObj.head] || [];
+
+        // 8. 锁定失主与失物
+        let dayGan = gzDay.charAt(0);
+        let ownerPalace = null;
+        let itemPalace = null;
+        let gridData = {};
+
+        DISPLAY_GRID.forEach(p => {
+            gridData[p] = {
+                id: p,
+                name: PALACES[p].name,
+                dir: PALACES[p].dir,
+                wx: PALACES[p].wx,
+                dipan: dipan[p],
+                tianpan: tianpan[p] || '',
+                star: starMap[p] || '',
+                gate: gateMap[p] || '',
+                god: godMap[p] || '',
+                isKong: kongPalaces.includes(p),
+                isOwner: false,
+                isItem: false
+            };
+            if (tianpan[p] && tianpan[p].includes(dayGan) && !ownerPalace) {
+                gridData[p].isOwner = true;
+                ownerPalace = gridData[p];
+            }
+            if (tianpan[p] && tianpan[p].includes(targetGan) && !itemPalace) {
+                gridData[p].isItem = true;
+                itemPalace = gridData[p];
+            }
+        });
+
+        if (!ownerPalace) { ownerPalace = gridData[targetPalace]; gridData[targetPalace].isOwner = true; }
+        if (!itemPalace) { itemPalace = gridData[targetPalace]; gridData[targetPalace].isItem = true; }
+
+        renderPan(gridData, gzYear, gzMonth, gzDay, gzHour, isYang, juNum, jieqi);
+        renderLostItem(ownerPalace, itemPalace, isYang, gridData);
+    }
+
+    function renderPan(grid, y, m, d, h, isYang, ju, jq) {
+        document.getElementById('resultArea').style.display = 'block';
+        document.getElementById('panHeader').innerHTML = `
+            <span><b>干支：</b>${y}年 ${m}月 ${d}日 ${h}时</span>
+            <span><b>局象：</b>${jq}·${isYang ? '阳遁' : '阴遁'}${ju}局（转盘）</span>
+        `;
+        const container = document.getElementById('gridContainer');
+        container.innerHTML = '';
+
+        DISPLAY_GRID.forEach(pid => {
+            const data = grid[pid];
+            container.innerHTML += `
+                <div class="palace ${data.isOwner || data.isItem ? 'highlight' : ''}">
+                    ${data.isKong ? '<span class="kong-badge">空亡</span>' : ''}
+                    <div class="palace-title">
+                        <span>${data.name}</span>
+                        <span>${data.isOwner ? '<span class="tag-user">失主</span>' : ''} ${data.isItem ? '<span class="tag-item">失物</span>' : ''}</span>
+                    </div>
+                    <div class="palace-body">
+                        <span class="tag-shen">${data.god}</span>
+                        <span class="tag-xing">${data.star}</span>
+                        <span class="tag-men">${data.gate}</span>
+                    </div>
+                    <div class="palace-footer">
+                        <span>天:${data.tianpan}</span>
+                        <span>地:${data.dipan}</span>
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    function renderLostItem(owner, item, isYang, grid) {
+        const result = document.getElementById('analysisResult');
+
+        // 1. 空间定位 (内外盘规则)
+        const yangInner = [1, 8, 3, 4];
+        const yinInner = [9, 2, 7, 6];
+        const innerList = isYang ? yangInner : yinInner;
+
+        const ownerIn = innerList.includes(owner.id);
+        const itemIn = innerList.includes(item.id);
+
+        let loc = '';
+        if (ownerIn && itemIn) loc = '<b>【在家中 / 近处】</b>（日干与时干同在内盘，失物在居所内或随身极近处）。';
+        else if (!ownerIn && !itemIn) loc = '<b>【在室外 / 远处】</b>（日干与时干同在外盘，物品丢失在室外公共场所或远处）。';
+        else if (ownerIn && !itemIn) loc = '<b>【丢失在外面】</b>（失主在内，失物在外，外出办事时遗漏在外）。';
+        else loc = '<b>【忘在家里】</b>（失物在内，失主在外，人已经离开，物品遗漏在原处家中）。';
+
+        // 2. 能否找回判定
+        let find = '';
+        if (owner.id === item.id) {
+            find = '<span style="color:#a6da95">【必定找回】</span> 日干与时干同宫，物未真正丢失，很快现身。';
+        } else if (item.isKong) {
+            find = '<span style="color:var(--red)">【极难找回 / 悬空】</span> 时干落入空亡之宫，主物品落入夹缝、破损或彻底难寻。';
+        } else {
+            const rel = checkWuxing(item.wx, owner.wx);
+            if (rel === '生') find = '<span style="color:#a6da95">【容易找回】</span> 时干落宫生助日干落宫，物来寻人，定能寻获。';
+            else if (rel === '克') find = '<span style="color:var(--red)">【阻力重重】</span> 时干落宫克日干落宫，寻找受阻，不易归还。';
+            else find = '【比和有望】 双方宫位比和，花时间耐心排查可找到。';
+        }
+
+        // 3. 盗窃与玄武嫌疑人画像
+        let theft = '自失自忘，无盗贼偷盗痕迹。';
+        if (item.god === '玄武') {
+            const yangStars = ['天蓬', '天任', '天冲', '天辅'];
+            const gender = yangStars.some(s => item.star.includes(s)) ? '男性' : '女性';
+            theft = `<span style="color:var(--red)">【疑似被他人拿走或自己彻底遗忘】</span> 时干临玄武。<br>嫌疑画像：偏<b>${gender}</b>特征。`;
+        }
+
+        result.innerHTML = `
+            <div class="result-item"><div class="result-label">存留环境：</div><div class="result-value">${loc}</div></div>
+            <div class="result-item"><div class="result-label">能否找回：</div><div class="result-value">${find}</div></div>
+            <div class="result-item"><div class="result-label">所落方位：</div><div class="result-value"><b>【${item.dir}方】</b>（${item.name}·${item.gate}）。</div></div>
+            <div class="result-item"><div class="result-label">盗窃排查：</div><div class="result-value">${theft}</div></div>
+            <div class="result-item"><div class="result-label">预计应期：</div><div class="result-value">${item.isKong ? '物品逢空亡，以【对冲地支日/时】或【填实日/时】为应期。' : '以时干生日干之日时为应期；逢冲墓、填实之日时即可找回。'}</div></div>
+        `;
+    }
+
+    function checkWuxing(from, to) {
+        if (from === to) return '比和';
+        const sheng = { '木':'火', '火':'土', '土':'金', '金':'水', '水':'木' };
+        const ke = { '木':'土', '土':'水', '水':'火', '火':'金', '金':'木' };
+        if (sheng[from] === to) return '生';
+        if (ke[from] === to) return '克';
+        return '同';
+    }
+</script>
+
+</body>
+</html>
